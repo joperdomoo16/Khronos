@@ -1,4 +1,4 @@
-// Conecta los botones y eventos del tablero
+// Conecta los botones y eventos del tablero con la API del backend
 
 const gestorTareas = new TaskManager();
 const usuarioActivo = "Jorge Perdomo";
@@ -14,35 +14,29 @@ const cajonFormulario = document.getElementById("cajon-formulario");
 const avisoGuardado = document.getElementById("aviso de guardado");
 const listadoTareas = document.getElementById("listado de tareas");
 
-function diaRelativo(dias) {
-  const fecha = new Date();
-  fecha.setDate(fecha.getDate() + dias);
-  return fechaComoTexto(fecha);
+// Trae las tareas desde la base de datos
+async function cargarTareas() {
+  try {
+    gestorTareas.setTasks(await api.obtenerTareas());
+  } catch (error) {
+    mostrarToast(error.message, "danger");
+  }
+  gestorTareas.render();
 }
 
-const versionEjemplo = "viaje-madrid-v1";
-
-// Tareas de ejemplo 
-function crearTareasDeEjemplo() {
-  return [
-    { id: 1, nombre: "Cotizar tiquetes Bogotá a Madrid", descripcion: "Comparar precios de vuelos en pesos y revisar escalas disponibles.", asignadoA: "Valentina Rios", fechaDeEntrega: diaRelativo(2), estado: "POR HACER" },
-    { id: 2, nombre: "Revisar pasaportes del grupo", descripcion: "Confirmar que todos tengan el documento vigente para el viaje.", asignadoA: "Carlos Mendoza", fechaDeEntrega: diaRelativo(4), estado: "POR HACER" },
-    { id: 3, nombre: "Buscar hospedaje en el centro", descripcion: "Mirar apartamentos para cuatro personas cerca del transporte.", asignadoA: "Jorge Perdomo", fechaDeEntrega: diaRelativo(1), estado: "EN PROCESO" },
-    { id: 4, nombre: "Cotizar seguro médico internacional", descripcion: "Pedir cotización por correo y confirmar la cobertura en España.", asignadoA: "Andres Ospina", fechaDeEntrega: diaRelativo(3), estado: "REVISIÓN" },
-    { id: 5, nombre: "Armar presupuesto en pesos", descripcion: "Sumar gastos de vuelos, hospedaje, comida y paseos del viaje.", asignadoA: "Camila Restrepo", fechaDeEntrega: diaRelativo(0), estado: "HECHO" }
-  ];
-}
-
-function cargarTareas() {
-  if (localStorage.getItem("ejemplo de khronos") !== versionEjemplo) {
-    crearTareasDeEjemplo().forEach(function (tarea) {
-      gestorTareas.addTask(tarea);
-    });
-    localStorage.setItem("ejemplo de khronos", versionEjemplo);
-    gestorTareas.save();
+// Cambia el estado de una tarea en el backend y luego actualiza la interfaz
+async function cambiarEstado(id, estado) {
+  const tarea = gestorTareas.getTaskById(id);
+  if (!tarea || tarea.estado === estado) {
     return;
   }
-  gestorTareas.load();
+  try {
+    const actualizada = await api.actualizarTarea(tarea.id, Object.assign({}, tarea, { estado: estado }));
+    gestorTareas.replaceTask(actualizada);
+  } catch (error) {
+    mostrarToast(error.message, "danger");
+  }
+  gestorTareas.render();
 }
 
 function moverTarea(id, direccion) {
@@ -52,7 +46,7 @@ function moverTarea(id, direccion) {
   }
   const posicion = estadosTarea.indexOf(tarea.estado);
   const nueva = Math.min(estadosTarea.length - 1, Math.max(0, posicion + direccion));
-  gestorTareas.updateTask(id, estadosTarea[nueva]);
+  return cambiarEstado(id, estadosTarea[nueva]);
 }
 
 function renderizarTodo() {
@@ -83,26 +77,29 @@ function mostrarAvisoGuardado() {
   }, 2600);
 }
 
-formulario.addEventListener("submit", function (evento) {
+formulario.addEventListener("submit", async function (evento) {
   evento.preventDefault();
   if (!validateTaskForm()) {
     return;
   }
 
-  gestorTareas.addTask({
-    nombre: campoNombre.value.trim(),
-    descripcion: campoDescripcion.value.trim(),
-    asignadoA: campoAsignado.value.trim(),
-    fechaDeEntrega: campoFecha.value.trim(),
-    estado: campoEstado.value.trim()
-  });
-
-  gestorTareas.render();
-  gestorTareas.save();
-  formulario.reset();
-  renderizarSelectorAsignado(campoAsignado, usuarioActivo);
-  limpiarErroresDeTarea();
-  mostrarAvisoGuardado();
+  try {
+    const creada = await api.crearTarea({
+      nombre: campoNombre.value.trim(),
+      descripcion: campoDescripcion.value.trim(),
+      asignadoA: campoAsignado.value.trim(),
+      fechaDeEntrega: campoFecha.value.trim(),
+      estado: campoEstado.value.trim()
+    });
+    gestorTareas.addTask(creada);
+    gestorTareas.render();
+    formulario.reset();
+    renderizarSelectorAsignado(campoAsignado, usuarioActivo);
+    limpiarErroresDeTarea();
+    mostrarAvisoGuardado();
+  } catch (error) {
+    mostrarToast(error.message, "danger");
+  }
 });
 
 [campoNombre, campoDescripcion, campoAsignado, campoFecha, campoEstado].forEach(function (campo) {
@@ -121,7 +118,7 @@ botonCancelar.addEventListener("click", function () {
 });
 
 // Escucha los clics en las tarjetas para completar, mover o borrar
-listadoTareas.addEventListener("click", function (evento) {
+listadoTareas.addEventListener("click", async function (evento) {
   const boton = evento.target.closest("button");
   if (!boton) {
     return;
@@ -133,18 +130,18 @@ listadoTareas.addEventListener("click", function (evento) {
   const id = tarjeta.getAttribute("data-id");
 
   if (boton.classList.contains("marcar-hecha")) {
-    const tarea = gestorTareas.getTaskById(id);
-    if (tarea) {
-      tarea.estado = "HECHO";
-    }
+    await cambiarEstado(id, "HECHO");
   } else if (boton.getAttribute("data-accion") === "eliminar") {
-    gestorTareas.deleteTask(id);
+    try {
+      await api.eliminarTarea(id);
+      gestorTareas.deleteTask(id);
+    } catch (error) {
+      mostrarToast(error.message, "danger");
+    }
+    gestorTareas.render();
   } else {
-    moverTarea(id, boton.getAttribute("data-accion") === "adelante" ? 1 : -1);
+    await moverTarea(id, boton.getAttribute("data-accion") === "adelante" ? 1 : -1);
   }
-
-  gestorTareas.render();
-  gestorTareas.save();
 });
 
 document.getElementById("tabla entregas").addEventListener("click", function (evento) {
@@ -156,12 +153,7 @@ document.getElementById("tabla entregas").addEventListener("click", function (ev
   if (!fila) {
     return;
   }
-  const tarea = gestorTareas.getTaskById(fila.getAttribute("data-id"));
-  if (tarea) {
-    tarea.estado = "HECHO";
-    gestorTareas.render();
-    gestorTareas.save();
-  }
+  cambiarEstado(fila.getAttribute("data-id"), "HECHO");
 });
 
 // Arrastrar y soltar entre columnas
@@ -205,10 +197,9 @@ listadoTareas.querySelectorAll("[data-estado]").forEach(function (columna) {
     if (idArrastrado === null) {
       return;
     }
-    gestorTareas.updateTask(idArrastrado, columna.getAttribute("data-estado"));
+    const id = idArrastrado;
     idArrastrado = null;
-    gestorTareas.render();
-    gestorTareas.save();
+    cambiarEstado(id, columna.getAttribute("data-estado"));
   });
 });
 
@@ -233,6 +224,7 @@ inicio.alIniciarSesion(function () {
   gestorTareas.render();
 });
 
-cargarTareas();
-renderizarSelectorAsignado(campoAsignado, usuarioActivo);
-gestorTareas.render();
+document.addEventListener("DOMContentLoaded", function () {
+  renderizarSelectorAsignado(campoAsignado, usuarioActivo);
+  cargarTareas();
+});

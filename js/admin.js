@@ -66,26 +66,14 @@ class TaskManager {
     }
   }
 
-  // Guarda las tareas y el ultimo id en localStorage
-  save() {
-    const textoTareas = JSON.stringify(this.tasks);
-    localStorage.setItem("tareas de khronos", textoTareas);
-    localStorage.setItem("ultimo id de khronos", String(this.currentId));
+  // Reemplaza todas las tareas (datos que vienen del backend)
+  setTasks(tareas) {
+    this.tasks = tareas;
   }
 
-  // Carga las tareas y el contador de id guardados en localStorage
-  load() {
-    const textoTareas = localStorage.getItem("tareas de khronos");
-    if (textoTareas) {
-      this.tasks = JSON.parse(textoTareas);
-    }
-    const ultimoId = localStorage.getItem("ultimo id de khronos");
-    if (ultimoId) {
-      this.currentId = Number(ultimoId);
-    } else if (this.tasks.length > 0) {
-      const mayorId = Math.max.apply(null, this.tasks.map(function(t) { return t.id || 0; }));
-      this.currentId = mayorId + 1;
-    }
+  // Reemplaza una tarea existente por la version del backend
+  replaceTask(tarea) {
+    this.tasks = this.tasks.map(function(t) { return t.id === tarea.id ? tarea : t; });
   }
 
   // Vuelve a dibujar todas las tarjetas en pantalla
